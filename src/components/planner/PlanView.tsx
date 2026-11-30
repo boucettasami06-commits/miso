@@ -97,6 +97,8 @@ export default function PlanView() {
       .catch(() => setUnlocked(false));
     const q = new URLSearchParams(window.location.search);
     if (q.get("paiement") === "indisponible") setToast("Le paiement n'est pas encore configuré sur ce site.");
+    // Retour d'un paiement refusé ou annulé : on rouvre directement le choix de la formule
+    if (q.get("paiement") === "echec" || q.get("paiement") === "annule") setPaywall(true);
   }, []);
 
   const notify = (msg: string) => {

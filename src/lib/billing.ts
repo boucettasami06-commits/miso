@@ -15,6 +15,13 @@ export const PLANS: Record<PlanId, { checkoutEnv: string }> = {
   lifetime: { checkoutEnv: "WHOP_CHECKOUT_URL_LIFETIME" },
 };
 
+/**
+ * Adresse de l'API Whop. Sur une preview en mode test (NEXT_PUBLIC_WHOP_ENV=sandbox), les achats sont enregistrés
+ * dans l'environnement sandbox de Whop : WHOP_API_BASE doit alors pointer vers l'API sandbox, avec une clé
+ * WHOP_API_KEY de l'environnement sandbox.
+ */
+const WHOP_API = (process.env.WHOP_API_BASE || "https://api.whop.com").replace(/\/+$/, "");
+
 export const COOKIE = "mijo_sub";
 /** On revérifie l'abonnement chez Whop au plus tard toutes les 24 h. */
 const RECHECK_SECONDS = 24 * 3600;
@@ -89,7 +96,7 @@ export const billingReady = () => !!(process.env.WHOP_API_KEY && secret());
 export async function checkMembership(id: string): Promise<boolean> {
   const key = process.env.WHOP_API_KEY;
   if (!key || !/^[\w-]{6,80}$/.test(id)) return false;
-  const res = await fetch(`https://api.whop.com/api/v2/memberships/${encodeURIComponent(id)}`, {
+  const res = await fetch(`${WHOP_API}/api/v2/memberships/${encodeURIComponent(id)}`, {
     headers: { Authorization: `Bearer ${key}` },
     cache: "no-store",
   });
@@ -113,7 +120,7 @@ export async function findMembershipByEmail(email: string): Promise<string | nul
   const wanted = canonicalEmail(email);
   // L'API v2 renvoie l'e-mail de l'acheteur sur chaque abonnement ; on parcourt les abonnements valides page par page.
   for (let page = 1; page <= 20; page++) {
-    const res = await fetch(`https://api.whop.com/api/v2/memberships?valid=true&per=50&page=${page}`, {
+    const res = await fetch(`${WHOP_API}/api/v2/memberships?valid=true&per=50&page=${page}`, {
       headers: { Authorization: `Bearer ${key}` },
       cache: "no-store",
     });
@@ -135,7 +142,7 @@ export async function paidEmails(): Promise<Set<string> | null> {
   if (!key) return null;
   const out = new Set<string>();
   for (let page = 1; page <= 40; page++) {
-    const res = await fetch(`https://api.whop.com/api/v2/memberships?valid=true&per=50&page=${page}`, {
+    const res = await fetch(`${WHOP_API}/api/v2/memberships?valid=true&per=50&page=${page}`, {
       headers: { Authorization: `Bearer ${key}` },
       cache: "no-store",
     });

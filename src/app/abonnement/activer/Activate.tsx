@@ -9,6 +9,13 @@ import { event } from "@/lib/funnel";
 /** Identifiant transmis par Whop au retour du paiement (selon la configuration de la redirection). */
 const PARAMS = ["membership_id", "membership", "license_key", "id"];
 
+/**
+ * Issue du paiement intégré Whop, transmise dans ?status= (retour après validation bancaire,
+ * ou envoyée par le site lui-même quand le paiement se termine dans la page).
+ */
+type Status = "succeeded" | "failed" | "canceled";
+const STATUSES: Status[] = ["succeeded", "failed", "canceled"];
+
 const input = "w-full rounded-2xl border border-line bg-white px-5 py-4 outline-none focus:border-ink";
 const button =
   "flex w-full items-center justify-center gap-2 rounded-full bg-tomato py-4 font-semibold text-white transition hover:bg-tomato-dark disabled:opacity-60";
@@ -30,6 +37,8 @@ export default function Activate() {
   const [codeSent, setCodeSent] = useState(false);
   const [code, setCode] = useState("");
   const [membership, setMembership] = useState("");
+  const rawStatus = params.get("status");
+  const status = STATUSES.includes(rawStatus as Status) ? (rawStatus as Status) : null;
 
   const done = useCallback(() => {
     event("activation_ok");
@@ -49,6 +58,11 @@ export default function Activate() {
   );
 
   useEffect(() => {
+    // Paiement refusé ou annulé : rien à débloquer, on propose de réessayer
+    if (status === "failed" || status === "canceled") {
+      setChecking(false);
+      return;
+    }
     const fromWhop = PARAMS.map((k) => params.get(k)).find(Boolean);
     if (fromWhop) {
       setMembership(fromWhop);
@@ -71,7 +85,7 @@ export default function Activate() {
     return () => {
       stop = true;
     };
-  }, [params, activateId, done]);
+  }, [params, status, activateId, done]);
 
   const sendCode = async () => {
     setBusy(true);
@@ -95,7 +109,31 @@ export default function Activate() {
     return (
       <div className="mx-auto flex max-w-lg flex-col items-center px-4 pb-24 pt-40 text-center sm:px-6">
         <Loader2 size={32} className="animate-spin text-tomato" />
-        <p className="mt-4 text-ink-soft">On vérifie ton abonnement…</p>
+        {status === "succeeded" ? (
+          <>
+            <p className="mt-4 font-display text-2xl font-extrabold">Paiement reçu, merci !</p>
+            <p className="mt-2 text-ink-soft">On débloque ta semaine, ça prend quelques secondes…</p>
+          </>
+        ) : (
+          <p className="mt-4 text-ink-soft">On vérifie ton abonnement…</p>
+        )}
+      </div>
+    );
+  }
+
+  if (status === "failed" || status === "canceled") {
+    const failed = status === "failed";
+    return (
+      <div className="mx-auto max-w-lg px-4 pb-24 pt-32 text-center sm:px-6">
+        <h1 className="font-display text-4xl font-extrabold leading-tight">{failed ? "Le paiement n'a pas abouti" : "Paiement annulé"}</h1>
+        <p className="mt-3 text-ink-soft">
+          {failed
+            ? "Ta banque n'a pas validé le paiement et rien n'a été débité. Tu peux réessayer, avec la même carte ou un autre moyen de paiement."
+            : "Aucun montant n'a été débité. Ta semaine t'attend : tu peux reprendre le paiement quand tu veux."}
+        </p>
+        <button type="button" onClick={() => router.replace(`/ma-semaine?paiement=${failed ? "echec" : "annule"}`)} className={`mt-8 ${button}`}>
+          Réessayer le paiement
+        </button>
       </div>
     );
   }

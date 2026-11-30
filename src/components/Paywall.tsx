@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Check, Flame, Lock, ShieldCheck, X } from "lucide-react";
 import { money } from "@/lib/format";
 import { event } from "@/lib/funnel";
 import { useAuth } from "@/lib/useAuth";
 import { LIFETIME_END, LIFETIME_END_LABEL, LIFETIME_PRICE, lifetimeOpen } from "@/lib/offer";
+import { embedPlanId, formuleProps } from "@/lib/checkout";
+import WhopCheckout from "./WhopCheckout";
 
 /** Tarifs : 9,99 €/mois, ou 107,89 €/an (= 12 × 9,99 € avec 10 % de réduction, soit 8,99 €/mois). */
 
@@ -50,6 +52,18 @@ export default function Paywall({
   const plan = lifetime ? "lifetime" : yearlyBox ? "yearly" : "monthly";
   const yearly = plan === "yearly";
   const auth = useAuth();
+  /** Formule dont le paiement intégré est ouvert (null : choix de la formule). */
+  const [paying, setPaying] = useState<typeof plan | null>(null);
+  const planId = embedPlanId(plan);
+  const scroller = useRef<HTMLDivElement>(null);
+  const pay = (position?: string) => (e: React.MouseEvent) => {
+    event("checkout_click", position ? { ...formuleProps(plan), position } : formuleProps(plan));
+    // Paiement intégré si la formule a un identifiant Whop, sinon l'ancien lien (redirection vers Whop)
+    if (!planId) return;
+    e.preventDefault();
+    setPaying(plan);
+    scroller.current?.scrollTo({ top: 0 });
+  };
 
   useEffect(() => {
     fetch("/api/paywall-seen", { method: "POST" }).catch(() => {});
@@ -67,7 +81,7 @@ export default function Paywall({
   }, [onClose]);
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center sm:p-6" onClick={onClose}>
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[90] flex items-end justify-center bg-black/50 backdrop-blur-sm sm:items-center sm:p-6" onClick={() => !paying && onClose()}>
       <motion.div
         role="dialog"
         aria-modal="true"
@@ -77,11 +91,16 @@ export default function Paywall({
         exit={{ y: 60, opacity: 0 }}
         transition={{ type: "spring", bounce: 0.15, duration: 0.5 }}
         onClick={(e) => e.stopPropagation()}
+        ref={scroller}
         className="relative max-h-[94vh] w-full max-w-lg overflow-y-auto rounded-t-[2rem] bg-cream p-6 sm:rounded-[2rem] sm:p-8"
       >
         <button onClick={onClose} className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full bg-cream-2" aria-label="Fermer">
           <X size={18} />
         </button>
+        {paying && planId ? (
+          <WhopCheckout formule={paying} planId={planId} email={auth.user?.email} onBack={() => setPaying(null)} />
+        ) : (
+        <>
         <span className="grid h-12 w-12 place-items-center rounded-2xl bg-tomato text-white">
           <Lock size={22} />
         </span>
@@ -117,7 +136,7 @@ export default function Paywall({
 
         {/* Une seule formule affichée au mois ; l'option annuelle est une case à cocher (même prix mensuel, réduit) */}
         <div
-          onClick={() => lifetime && (setLifetime(false), event("plan_select", { formule: yearlyBox ? "yearly" : "monthly" }))}
+          onClick={() => lifetime && (setLifetime(false), event("plan_select", formuleProps(yearlyBox ? "yearly" : "monthly")))}
           className={`mt-6 rounded-2xl border-2 bg-white p-5 transition ${lifetime ? "cursor-pointer border-line opacity-70" : "border-tomato shadow-lg"}`}
         >
           <div className="flex items-start justify-between gap-3">
@@ -138,7 +157,7 @@ export default function Paywall({
               onChange={(e) => {
                 setYearlyBox(e.target.checked);
                 setLifetime(false);
-                event("plan_select", { formule: e.target.checked ? "yearly" : "monthly" });
+                event("plan_select", formuleProps(e.target.checked ? "yearly" : "monthly"));
               }}
               className="h-5 w-5 shrink-0 accent-tomato"
             />
@@ -155,12 +174,12 @@ export default function Paywall({
             selected={lifetime}
             onSelect={() => {
               setLifetime(true);
-              event("plan_select", { formule: "lifetime" });
+              event("plan_select", formuleProps("lifetime"));
             }}
           />
         )}
 
-        {auth.user && (
+        {auth.user && !planId && (
           <div className="mt-6 rounded-2xl border-2 border-tomato/40 bg-cream-2 p-4 text-sm">
             <p className="font-semibold">Important : au paiement, utilise exactement cette adresse e-mail</p>
             <p className="mt-1 break-all font-display text-lg font-bold">{auth.user.email}</p>
@@ -170,7 +189,7 @@ export default function Paywall({
 
         <a
           href={`/api/whop/checkout?plan=${plan}`}
-          onClick={() => event("checkout_click", { formule: plan })}
+          onClick={pay()}
           className="mt-7 flex items-center justify-center gap-2 rounded-full bg-tomato py-4 text-lg font-semibold text-white shadow-[0_12px_30px_-10px_rgba(250,101,76,0.7)] transition hover:bg-tomato-dark"
         >
           Débloquer ma semaine
@@ -197,7 +216,7 @@ export default function Paywall({
 
         <a
           href={`/api/whop/checkout?plan=${plan}`}
-          onClick={() => event("checkout_click", { formule: plan, position: "bas" })}
+          onClick={pay("bas")}
           className="mt-6 flex items-center justify-center gap-2 rounded-full bg-tomato py-4 text-lg font-semibold text-white shadow-[0_12px_30px_-10px_rgba(250,101,76,0.7)] transition hover:bg-tomato-dark"
         >
           Débloquer ma semaine
@@ -208,6 +227,8 @@ export default function Paywall({
         <p className="mt-4 text-center text-sm">
           Déjà abonné ? <Link href="/abonnement/activer" className="font-semibold text-tomato underline-offset-2 hover:underline">Activer mon accès</Link>
         </p>
+        </>
+        )}
       </motion.div>
     </motion.div>
   );
